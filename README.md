@@ -59,7 +59,7 @@ Sample body for `POST /api/estimate` and `POST /api/scenarios`:
 - Live demo: https://cloudwise-2500321540129.vercel.app/
 - Health: https://cloudwise-2500321540129.vercel.app/health
 - GitHub: https://github.com/prathamsrivastava570-png/cloudwise-2500321540129
-- Demo video: add link here
+- Demo video: https://drive.google.com/file/d/1hmM3aga-QWSjKO52KQc3GDr-0gmcyHFn/view?usp=sharing
 
 ## 8. Declaration
 This is my individual submission. AI tool used: Claude, for generating the initial code and README and for deployment guidance.
