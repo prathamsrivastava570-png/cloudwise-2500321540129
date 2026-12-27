@@ -1,0 +1,53 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CloudWise</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:auto;padding:16px;color:#14233b;background:#f5f8fb}
+h1{margin:0;color:#0b4f6c}label{display:inline-block;margin:6px 12px 6px 0}input,select,textarea,button{font:inherit;padding:6px}
+textarea{width:100%;box-sizing:border-box}input[type=number]{width:100px}button{background:#0b4f6c;color:#fff;border:0;border-radius:4px;cursor:pointer}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccd7e2;padding:6px;text-align:right}td:first-child,th:first-child{text-align:left}
+.chart{display:flex;align-items:flex-end;gap:3px;height:170px;border-bottom:2px solid #14233b;position:relative}
+.col{flex:1;height:100%;display:flex;align-items:flex-end;position:relative}.bar{width:100%;background:#2a9d8f}.col.breach .bar{background:#c1121f}
+.fixed{position:absolute;top:0;left:0;right:0;border-top:2px dashed #e07a00}#error{color:#c1121f}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+@media print{form,.noprint{display:none}}
+</style></head><body>
+<h1>CloudWise</h1><p>Find out how to run your workload, using ABES Cloud rates.</p>
+<form id="f">
+<label>Traffic template <select id="tpl"><option value="erp">College ERP</option><option value="food">Food delivery</option></select></label>
+<label>Requests per second, hour 0 to 23<textarea id="curve" rows="2" cols="80" required></textarea></label><br>
+<label>Users <input type="number" min="0" id="users" value="500" required></label>
+<label>Storage GB <input type="number" min="0" id="storageGB" value="50" required></label>
+<label>Data out GB <input type="number" min="0" id="dataOutGB" value="100" required></label><br>
+<label><input type="checkbox" id="osControl"> Need OS-level control</label>
+<label><input type="checkbox" id="onCampus"> Data must stay on campus</label>
+<label><input type="checkbox" id="shared"> Shared with other colleges</label><br>
+<button>Estimate and save</button>
+</form>
+<p class="noprint"><label>Compare saved IDs <input id="a" size="9" aria-label="First ID"> <input id="b" size="9" aria-label="Second ID"></label> <button id="cmp">Compare</button> <button id="pdf">Export PDF</button></p>
+<p id="error" role="alert"></p><div id="out"></div>
+<details id="how"><summary>How we decide</summary><ol id="rules"></ol><p>Assumptions: the daily curve repeats for 30 days. An SLA breach is an hour with fewer serving instances than needed. Waste is the unused share of peak-sized fixed capacity. SaaS and on-premise prices include storage and transfer.</p></details>
+<script>
+const $=id=>document.getElementById(id), rs=n=>'₹'+n.toLocaleString('en-IN');
+const T={erp:[5,5,5,5,5,10,20,60,180,350,420,400,250,300,380,320,220,120,90,110,130,80,30,10],
+food:[40,20,10,5,5,10,30,80,120,100,150,350,600,550,250,120,130,200,350,650,700,500,250,100]};
+const setT=()=>$('curve').value=T[$('tpl').value].join(', ');$('tpl').onchange=setT;setT();
+async function api(url,body){const r=await fetch(url,body&&{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error);return d}
+function fill(w){$('curve').value=w.curve.join(', ');for(const k of ['users','storageGB','dataOutGB'])$(k).value=w[k];for(const k of ['osControl','onCampus','shared'])$(k).checked=!!w[k]}
+function chart(name,s){const max=Math.max(1,s.peak);return `<h3>${name}</h3><p>Over-provisioning waste with fixed capacity: <b>${s.wastePercent}%</b>. Saved by scaling: <b>${rs(s.savedByScaling)}</b> a month.<br>SLA breach hours: <b>${s.breaches.map(h=>h+':00').join(', ')||'none'}</b></p>
+<div class="chart"><div class="fixed"></div>${s.hours.map(h=>`<div class="col ${h.serving<h.needed?'breach':''}" title="${h.hour}:00, needed ${h.needed}, serving ${h.serving}"><div class="bar" style="height:${h.needed/max*100}%"></div></div>`).join('')}</div>
+<small>Hours 0 to 23. Bars: instances needed (red = breach). Dashed line: fixed capacity of ${s.peak}.</small>`}
+function view(d,title){return `<section><h2>${title}</h2><p><b>${d.recommendation.service}, ${d.recommendation.deployment} cloud.</b> ${d.recommendation.reason}</p>
+<div class="scroll"><table><tr><th>Monthly</th><th>Compute</th><th>Storage</th><th>Transfer</th><th>Total</th></tr>${d.costs.map(c=>`<tr><td>${c.name}<br><small>${c.note}</small></td><td>${rs(c.compute)}</td><td>${rs(c.storage)}</td><td>${rs(c.transfer)}</td><td><b>${rs(c.total)}</b></td></tr>`).join('')}</table></div>
+<p>Cheapest mixed plan: ${d.mixed.reserved} reserved ${d.mixed.size} + on-demand for peaks = <b>${rs(d.mixed.total)}</b></p>
+${chart('IaaS scaling ('+d.iaas.size+')',d.iaas)}${chart('PaaS scaling',d.paas)}</section>`}
+async function run(fn){$('error').textContent='';try{await fn()}catch(e){$('error').textContent=e.message}}
+async function load(id){const w=await api('/api/scenarios?id='+encodeURIComponent(id));return{w,d:await api('/api/estimate',w)}}
+$('f').onsubmit=e=>{e.preventDefault();run(async()=>{
+const w={curve:$('curve').value.split(',').map(x=>x.trim()===''?null:Number(x)),users:+$('users').value,storageGB:+$('storageGB').value,dataOutGB:+$('dataOutGB').value,osControl:$('osControl').checked,onCampus:$('onCampus').checked,shared:$('shared').checked};
+const d=await api('/api/estimate',w);$('out').innerHTML=view(d,'Your estimate');
+const {id}=await api('/api/scenarios',w);history.pushState(null,'','/scenario/'+id);
+$('out').insertAdjacentHTML('afterbegin',`<p>Saved. Share this link: <a href="/scenario/${id}">${location.origin}/scenario/${id}</a></p>`)})};
+$('cmp').onclick=()=>run(async()=>{const [x,y]=await Promise.all([load($('a').value.trim()),load($('b').value.trim())]);$('out').innerHTML=`<div class="two">${view(x.d,'Scenario '+$('a').value.replace(/\W/g,''))}${view(y.d,'Scenario '+$('b').value.replace(/\W/g,''))}</div>`});
+$('pdf').onclick=()=>print();
+run(async()=>{$('rules').innerHTML=(await api('/api/estimate')).rules.map(r=>`<li>${r}</li>`).join('');
+const id=location.pathname.split('/scenario/')[1];if(id){const {w,d}=await load(id);fill(w);$('out').innerHTML=view(d,'Scenario '+id.replace(/\W/g,''))}});
+</script></body></html>
